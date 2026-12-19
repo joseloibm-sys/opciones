@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Cadena de opciones</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1116">
+<style>
+  :root{
+    --bg:#0e1116; --card:#161b22; --line:#262d36; --txt:#e6edf3; --dim:#8b949e;
+    --call:#2ea043; --put:#f85149; --accent:#58a6ff; --atm:#3a3320;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    -webkit-text-size-adjust:100%}
+  body{padding:env(safe-area-inset-top) 10px calc(env(safe-area-inset-bottom) + 20px)}
+  h1{font-size:17px;margin:12px 0 8px;display:flex;justify-content:space-between;align-items:center}
+  #status{font-size:11px;color:var(--dim);font-weight:400}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  select,input{background:var(--card);color:var(--txt);border:1px solid var(--line);
+    border-radius:8px;padding:8px;font-size:15px;min-width:0}
+  select{flex:1}
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+  .m{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+  .m b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+  .m span{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+  details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:8px}
+  summary{padding:10px;font-weight:600;cursor:pointer}
+  .filters{padding:0 10px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .filters label{font-size:11px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
+  .filters .full{grid-column:1/-1}
+  .chk{flex-direction:row!important;align-items:center;gap:8px!important;font-size:13px!important;color:var(--txt)!important}
+  .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12.5px}
+  th,td{padding:6px 5px;text-align:right;white-space:nowrap}
+  thead th{position:sticky;top:0;background:#1c232c;color:var(--dim);font-weight:600;font-size:11px;z-index:1}
+  th.c{color:var(--call)} th.p{color:var(--put)}
+  td.k{text-align:center;font-weight:700;background:#1c232c;color:var(--txt)}
+  tr.atm td{background:var(--atm)} tr.atm td.k{background:#4a4120}
+  td.oic{background:linear-gradient(to right,rgba(46,160,67,.45) var(--w),transparent var(--w))}
+  td.oip{background:linear-gradient(to left,rgba(248,81,73,.45) var(--w),transparent var(--w))}
+  td.itm{color:#fff} td.otm{color:var(--dim)}
+  .err{background:#3b1a1a;border:1px solid #6e2b2b;border-radius:8px;padding:10px;margin-bottom:8px}
+  .note{color:var(--dim);font-size:11px;margin-top:10px;line-height:1.4}
+</style>
+</head>
+<body>
+<h1>Cadena de opciones <span id="status">cargando…</span></h1>
+
+<div class="row">
+  <select id="cur"><option>BTC</option><option>ETH</option></select>
+  <select id="exp"></select>
+</div>
+
+<div class="metrics">
+  <div class="m"><span>Spot</span><b id="mSpot">–</b></div>
+  <div class="m"><span>Put/Call OI</span><b id="mPC">–</b></div>
+  <div class="m"><span>IV ATM</span><b id="mIV">–</b></div>
+  <div class="m"><span>Max pain</span><b id="mPain">–</b></div>
+  <div class="m"><span>GEX neto*</span><b id="mGex">–</b></div>
+  <div class="m"><span>Contratos</span><b id="mCnt">–</b></div>
+</div>
+
+<details>
+  <summary>Filtros</summary>
+  <div class="filters">
+    <label>Rango de strikes
+      <select id="fRange">
+        <option value="0.05">±5%</option>
+        <option value="0.10">±10%</option>
+        <option value="0.20" selected>±20%</option>
+        <option value="0.35">±35%</option>
+        <option value="9">Todos</option>
+      </select>
+    </label>
+    <label>Mostrar
+      <select id="fMon">
+        <option value="all">Todos</option>
+        <option value="otm">Solo OTM</option>
+        <option value="itm">Solo ITM</option>
+      </select>
+    </label>
+    <label>|Delta| mín
+      <input id="fDmin" type="number" inputmode="decimal" step="0.05" min="0" max="1" value="0">
+    </label>
+    <label>|Delta| máx
+      <input id="fDmax" type="number" inputmode="decimal" step="0.05" min="0" max="1" value="1">
+    </label>
+    <label>OI mínimo
+      <input id="fOI" type="number" inputmode="decimal" step="1" min="0" value="0">
+    </label>
+    <label>Volumen 24h mínimo
+      <input id="fVol" type="number" inputmode="decimal" step="1" min="0" value="0">
+    </label>
+    <label class="chk full"><input id="more" type="checkbox"> Más columnas (IV y volumen)</label>
+    <label class="chk full"><input id="auto" type="checkbox" checked> Actualizar cada 10 s</label>
+  </div>
+</details>
+
+<div id="err"></div>
+<div class="wrap"><table id="tbl"></table></div>
+
+<div class="note">
+  Datos: API pública de Deribit. Precios en USD. OI y volumen en contratos (1 = 1 BTC/ETH).
+  Delta y gamma calculados con el IV de Deribit (Black-76).<br>
+  *GEX estimado: gamma × OI × spot² × 1%, calls positivo y puts negativo (convención, no posicionamiento real).
+  Verde = calls, rojo = puts. Fila resaltada = strike más cercano al spot.
+  No es asesoría financiera.
+</div>
+
+<script>
+const API = "https://www.deribit.com/api/v2/public";
+const YEAR = 365*24*3600*1000;
+const MONTHS = {JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DEC:11};
+const $ = id => document.getElementById(id);
+let chain = [], spot = 0, timer = null;
+
+function erf(x){ // Abramowitz-Stegun
+  const s = Math.sign(x); x = Math.abs(x);
+  const t = 1/(1+0.3275911*x);
+  const y = 1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);
+  return s*y;
+}
+const N = x => 0.5*(1+erf(x/Math.SQRT2));
+
+function parse(r){
+  const p = r.instrument_name.split("-");
+  const m = /^(\d{1,2})([A-Z]{3})(\d{2})$/.exec(p[1]);
+  const exp = Date.UTC(2000+ +m[3], MONTHS[m[2]], +m[1], 8);
+  const T = Math.max(exp-Date.now(), 60000)/YEAR;
+  const K = +p[2], F = r.underlying_price, sig = (r.mark_iv||0)/100;
+  let delta = NaN, gamma = NaN;
+  if (sig > 0){
+    const d1 = (Math.log(F/K)+0.5*sig*sig*T)/(sig*Math.sqrt(T));
+    const nd1 = N(d1), pdf = Math.exp(-0.5*d1*d1)/Math.sqrt(2*Math.PI);
+    delta = p[3]==="C" ? nd1 : nd1-1;
+    gamma = pdf/(F*sig*Math.sqrt(T));
+  }
+  return {exp, label:p[1], K, type:p[3], oi:r.open_interest||0, vol:r.volume||0,
+          iv:r.mark_iv, mark:(r.mark_price||0)*F, delta, gamma};
+}
+
+async function load(){
+  const cur = $("cur").value;
+  $("status").textContent = "actualizando…";
+  try{
+    const [a,b] = await Promise.all([
+      fetch(`${API}/get_index_price?index_name=${cur.toLowerCase()}_usd`).then(r=>r.json()),
+      fetch(`${API}/get_book_summary_by_currency?currency=${cur}&kind=option`).then(r=>r.json())
+    ]);
+    spot = a.result.index_price;
+    const now = Date.now();
+    chain = b.result.map(parse).filter(x=>x.exp>now);
+    $("err").innerHTML = "";
+    fillExpiries();
+    render();
+    $("status").textContent = new Date().toLocaleTimeString();
+  }catch(e){
+    $("err").innerHTML = `<div class="err">No pude conectar con Deribit: ${e.message}</div>`;
+    $("status").textContent = "error";
+  }
+}
+
+function fillExpiries(){
+  const sel = $("exp"), prev = sel.value;
+  const list = [...new Map(chain.sort((a,b)=>a.exp-b.exp).map(x=>[x.label,x.exp])).keys()];
+  if (sel.dataset.cur !== $("cur").value || sel.options.length !== list.length){
+    sel.innerHTML = list.map(l=>`<option>${l}</option>`).join("");
+    sel.dataset.cur = $("cur").value;
+    if (list.includes(prev)) sel.value = prev;
+  }
+}
+
+function fmtOI(v){ return v>=100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(1); }
+function fmtUSD(v){ return v ? Math.round(v).toLocaleString("en-US") : "–"; }
+
+function render(){
+  const lab = $("exp").value;
+  const all = chain.filter(x=>x.label===lab);
+  if (!all.length) return;
+
+  // métricas sobre todo el vencimiento
+  const co = all.filter(x=>x.type==="C").reduce((s,x)=>s+x.oi,0);
+  const po = all.filter(x=>x.type==="P").reduce((s,x)=>s+x.oi,0);
+  $("mSpot").textContent = "$"+Math.round(spot).toLocaleString("en-US");
+  $("mPC").textContent = co ? (po/co).toFixed(2) : "–";
+  const near = [...new Set(all.map(x=>x.K))].sort((a,b)=>Math.abs(a-spot)-Math.abs(b-spot)).slice(0,2);
+  const ivs = all.filter(x=>near.includes(x.K) && x.iv).map(x=>x.iv);
+  $("mIV").textContent = ivs.length ? (ivs.reduce((a,b)=>a+b,0)/ivs.length).toFixed(1)+"%" : "–";
+  const strikes = [...new Set(all.map(x=>x.K))].sort((a,b)=>a-b);
+  let best=null, bv=Infinity;
+  for (const k of strikes){
+    let pay=0;
+    for (const x of all) pay += x.type==="C" ? x.oi*Math.max(0,k-x.K) : x.oi*Math.max(0,x.K-k);
+    if (pay<bv){bv=pay;best=k;}
+  }
+  $("mPain").textContent = "$"+Math.round(best).toLocaleString("en-US");
+  const gex = all.reduce((s,x)=> s + (isNaN(x.gamma)?0: (x.type==="C"?1:-1)*x.gamma*x.oi*spot*spot*0.01), 0);
+  $("mGex").textContent = (gex<0?"-":"")+"$"+(Math.abs(gex)>=1e6 ? (Math.abs(gex)/1e6).toFixed(1)+"M" : Math.round(Math.abs(gex)).toLocaleString("en-US"));
+
+  // filtros
+  const rg = +$("fRange").value, mon = $("fMon").value;
+  const dmin = +$("fDmin").value, dmax = +$("fDmax").value;
+  const minOI = +$("fOI").value, minVol = +$("fVol").value;
+  const rows = all.filter(x=>{
+    if (rg<9 && Math.abs(x.K-spot)/spot>rg) return false;
+    if (x.oi<minOI || x.vol<minVol) return false;
+    const d = Math.abs(x.delta);
+    if (!isNaN(d) && (d<dmin || d>dmax)) return false;
+    const itm = x.type==="C" ? x.K<spot : x.K>spot;
+    if (mon==="otm" && itm) return false;
+    if (mon==="itm" && !itm) return false;
+    return true;
+  });
+  $("mCnt").textContent = rows.length;
+
+  const byK = new Map();
+  for (const x of rows){ if(!byK.has(x.K)) byK.set(x.K,{}); byK.get(x.K)[x.type]=x; }
+  const ks = [...byK.keys()].sort((a,b)=>a-b);
+  const maxOI = Math.max(1, ...rows.map(x=>x.oi));
+  const atmK = ks.length ? ks.reduce((a,b)=>Math.abs(b-spot)<Math.abs(a-spot)?b:a) : null;
+  const more = $("more").checked;
+
+  // orden calls: OI [IV Vol] Mark Δ | Strike | Δ Mark [Vol IV] OI
+  const cell2 = (x, side) => {
+    if (!x) return "<td></td>".repeat(more?5:3);
+    const itm = side==="C" ? x.K<spot : x.K>spot;
+    const cls = itm ? "itm" : "otm";
+    const oi = `<td class="${side==="C"?"oic":"oip"}" style="--w:${(x.oi/maxOI*100).toFixed(0)}%">${fmtOI(x.oi)}</td>`;
+    const mk = `<td class="${cls}">${fmtUSD(x.mark)}</td>`;
+    const dl = `<td class="${cls}">${isNaN(x.delta)?"–":x.delta.toFixed(2)}</td>`;
+    const iv = `<td>${x.iv?x.iv.toFixed(0):"–"}</td>`;
+    const vo = `<td>${x.vol?fmtOI(x.vol):"–"}</td>`;
+    if (side==="C") return oi + (more? vo+iv : "") + mk + dl;
+    return dl + mk + (more? iv+vo : "") + oi;
+  };
+
+  const n = more?5:3;
+  let html = `<thead><tr><th class="c" colspan="${n}">CALLS</th><th></th><th class="p" colspan="${n}">PUTS</th></tr><tr>`
+    + `<th>OI</th>${more?"<th>Vol</th><th>IV</th>":""}<th>Mark</th><th>Δ</th>`
+    + `<th>Strike</th>`
+    + `<th>Δ</th><th>Mark</th>${more?"<th>IV</th><th>Vol</th>":""}<th>OI</th></tr></thead><tbody>`;
+  for (const k of ks){
+    const r = byK.get(k);
+    html += `<tr class="${k===atmK?"atm":""}">${cell2(r.C,"C")}<td class="k">${k.toLocaleString("en-US")}</td>${cell2(r.P,"P")}</tr>`;
+  }
+  html += "</tbody>";
+  $("tbl").innerHTML = ks.length ? html : `<tbody><tr><td style="text-align:center;padding:20px">Ningún contrato cumple los filtros</td></tr></tbody>`;
+}
+
+function schedule(){
+  clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(load, 10000);
+}
+
+$("cur").addEventListener("change", ()=>{ $("exp").dataset.cur=""; load(); });
+$("exp").addEventListener("change", render);
+["fRange","fMon","fDmin","fDmax","fOI","fVol","more"].forEach(id=>$(id).addEventListener("input", render));
+$("auto").addEventListener("change", schedule);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) load(); });
+
+load(); schedule();
+</script>
+</body>
+</html>
