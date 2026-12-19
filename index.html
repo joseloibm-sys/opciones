@@ -44,17 +44,34 @@
   td.oip{background:linear-gradient(to left,rgba(248,81,73,.45) var(--w),transparent var(--w))}
   td.itm{color:#fff} td.otm{color:var(--dim)}
   .err{background:#3b1a1a;border:1px solid #6e2b2b;border-radius:8px;padding:10px;margin-bottom:8px}
+  .tabs{display:flex;gap:6px;margin-bottom:8px}
+  .tab{flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--dim);font-size:14px;font-weight:600;font-family:inherit}
+  .tab.on{color:var(--txt);border-color:var(--accent)}
+  #sumTbl td:first-child{text-align:left;font-weight:700}
+  #sumTbl th:first-child{text-align:left}
+  .hm{max-height:62vh;overflow:auto}
+  .hm td{text-align:center;min-width:54px}
+  .hm th{text-align:center}
+  .hm th:first-child,.hm td:first-child{position:sticky;left:0;background:#1c232c;z-index:2;font-weight:700;color:var(--txt)}
+  .hm thead th:first-child{z-index:3}
+  .hm td.mx{outline:1.5px solid #e3b341;outline-offset:-2px}
+  .hm tr.atm td{box-shadow:inset 0 1px 0 #e3b341,inset 0 -1px 0 #e3b341}
+  .hm tr.atm td:first-child{background:#4a4120}
   .note{color:var(--dim);font-size:11px;margin-top:10px;line-height:1.4}
 </style>
 </head>
 <body>
 <h1>Cadena de opciones <span id="status">cargando…</span></h1>
 
+<div class="tabs"><button class="tab on" id="tabChain">Cadena</button><button class="tab" id="tabMulti">Vencimientos</button></div>
+
 <div class="row">
   <select id="cur"><option>BTC</option><option>ETH</option></select>
   <select id="exp"></select>
 </div>
 
+<div id="err"></div>
+<div id="chainView">
 <div class="metrics">
   <div class="m"><span>Spot</span><b id="mSpot">–</b></div>
   <div class="m"><span>Put/Call OI</span><b id="mPC">–</b></div>
@@ -100,8 +117,34 @@
   </div>
 </details>
 
-<div id="err"></div>
 <div class="wrap"><table id="tbl"></table></div>
+</div>
+
+<div id="multiView" style="display:none">
+  <div class="row">
+    <select id="mMetric">
+      <option value="oit">OI total</option>
+      <option value="oic">OI calls</option>
+      <option value="oip">OI puts</option>
+      <option value="gex">GEX neto</option>
+    </select>
+    <select id="mN">
+      <option value="5">5 venc.</option>
+      <option value="8" selected>8 venc.</option>
+      <option value="12">12 venc.</option>
+      <option value="99">Todos</option>
+    </select>
+    <select id="mRange">
+      <option value="0.05">±5%</option>
+      <option value="0.10">±10%</option>
+      <option value="0.20" selected>±20%</option>
+      <option value="0.35">±35%</option>
+    </select>
+  </div>
+  <div class="wrap" style="margin-bottom:8px"><table id="sumTbl"></table></div>
+  <div class="wrap hm"><table id="hmTbl"></table></div>
+  <div class="note" id="hmNote"></div>
+</div>
 
 <div class="note">
   Datos: API pública de Deribit. Precios en USD. OI y volumen en contratos (1 = 1 BTC/ETH).
@@ -116,7 +159,7 @@ const API = "https://www.deribit.com/api/v2/public";
 const YEAR = 365*24*3600*1000;
 const MONTHS = {JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DEC:11};
 const $ = id => document.getElementById(id);
-let chain = [], spot = 0, timer = null;
+let chain = [], spot = 0, timer = null, view = "chain";
 
 function erf(x){ // Abramowitz-Stegun
   const s = Math.sign(x); x = Math.abs(x);
@@ -178,6 +221,7 @@ function fmtOI(v){ return v>=100 ? Math.round(v).toLocaleString("en-US") : v.toF
 function fmtUSD(v){ return v ? Math.round(v).toLocaleString("en-US") : "–"; }
 
 function render(){
+  if (view === "multi"){ renderMulti(); return; }
   const lab = $("exp").value;
   const all = chain.filter(x=>x.label===lab);
   if (!all.length) return;
@@ -251,11 +295,112 @@ function render(){
   $("tbl").innerHTML = ks.length ? html : `<tbody><tr><td style="text-align:center;padding:20px">Ningún contrato cumple los filtros</td></tr></tbody>`;
 }
 
+
+function maxPainOf(all){
+  const ks = [...new Set(all.map(x=>x.K))].sort((a,b)=>a-b);
+  let best=null, bv=Infinity;
+  for (const k of ks){
+    let pay=0;
+    for (const x of all) pay += x.type==="C" ? x.oi*Math.max(0,k-x.K) : x.oi*Math.max(0,x.K-k);
+    if (pay<bv){bv=pay;best=k;}
+  }
+  return best;
+}
+function atmIVOf(all){
+  const near = [...new Set(all.map(x=>x.K))].sort((a,b)=>Math.abs(a-spot)-Math.abs(b-spot)).slice(0,2);
+  const v = all.filter(x=>near.includes(x.K) && x.iv).map(x=>x.iv);
+  return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN;
+}
+function fmtC(v){
+  const a = Math.abs(v), sg = v<0 ? "-" : "";
+  if (a>=1e6) return sg+(a/1e6).toFixed(1)+"M";
+  if (a>=1000) return sg+(a/1000).toFixed(1)+"k";
+  return sg+Math.round(a);
+}
+function renderMulti(){
+  const labels = [...new Map(chain.slice().sort((a,b)=>a.exp-b.exp).map(x=>[x.label,x.exp])).entries()];
+  const exps = labels.slice(0, +$("mN").value);
+  const metric = $("mMetric").value, rg = +$("mRange").value;
+  if (!exps.length) return;
+
+  // resumen por vencimiento
+  let s = `<thead><tr><th>Venc.</th><th>Días</th><th>OI C</th><th>OI P</th><th>P/C</th><th>Pain</th><th>IV</th><th>Muro C</th><th>Muro P</th></tr></thead><tbody>`;
+  const cols = [];
+  for (const [lab, exp] of exps){
+    const all = chain.filter(x=>x.label===lab);
+    const calls = all.filter(x=>x.type==="C"), puts = all.filter(x=>x.type==="P");
+    const co = calls.reduce((a,x)=>a+x.oi,0), po = puts.reduce((a,x)=>a+x.oi,0);
+    const wc = calls.reduce((a,x)=>x.oi>(a?a.oi:-1)?x:a,null);
+    const wp = puts.reduce((a,x)=>x.oi>(a?a.oi:-1)?x:a,null);
+    const days = (exp-Date.now())/86400000;
+    const iv = atmIVOf(all);
+    s += `<tr><td>${lab}</td><td>${days<3?days.toFixed(1):Math.round(days)}</td><td>${fmtC(co)}</td><td>${fmtC(po)}</td>`
+       + `<td>${co?(po/co).toFixed(2):"–"}</td><td>${Math.round(maxPainOf(all)).toLocaleString("en-US")}</td>`
+       + `<td>${isNaN(iv)?"–":iv.toFixed(0)+"%"}</td>`
+       + `<td>${wc?wc.K.toLocaleString("en-US"):"–"}</td><td>${wp?wp.K.toLocaleString("en-US"):"–"}</td></tr>`;
+    // valores del mapa de calor
+    const m = new Map();
+    for (const x of all){
+      if (Math.abs(x.K-spot)/spot > rg) continue;
+      let v = 0;
+      if (metric==="oit") v = x.oi;
+      else if (metric==="oic") v = x.type==="C" ? x.oi : 0;
+      else if (metric==="oip") v = x.type==="P" ? x.oi : 0;
+      else v = isNaN(x.gamma) ? 0 : (x.type==="C"?1:-1)*x.gamma*x.oi*spot*spot*0.01;
+      m.set(x.K, (m.get(x.K)||0)+v);
+    }
+    cols.push({lab, m});
+  }
+  $("sumTbl").innerHTML = s + "</tbody>";
+
+  // mapa de calor strikes x vencimientos
+  const ks = [...new Set(cols.flatMap(c=>[...c.m.keys()]))]
+    .filter(k=>cols.some(c=>(c.m.get(k)||0)!==0))
+    .sort((a,b)=>b-a);
+  let maxAbs = 1;
+  for (const c of cols) for (const v of c.m.values()) maxAbs = Math.max(maxAbs, Math.abs(v));
+  for (const c of cols){
+    c.mx = 0;
+    for (const v of c.m.values()) c.mx = Math.max(c.mx, Math.abs(v));
+  }
+  const atmK = ks.length ? ks.reduce((a,b)=>Math.abs(b-spot)<Math.abs(a-spot)?b:a) : null;
+  const rgb = v => metric==="gex" ? (v>=0 ? "46,160,67" : "248,81,73")
+                 : metric==="oip" ? "248,81,73" : metric==="oic" ? "46,160,67" : "88,166,255";
+  let h = `<thead><tr><th>Strike</th>${cols.map(c=>`<th>${c.lab}</th>`).join("")}</tr></thead><tbody>`;
+  for (const k of ks){
+    h += `<tr class="${k===atmK?"atm":""}"><td>${k.toLocaleString("en-US")}</td>`;
+    for (const c of cols){
+      const v = c.m.get(k)||0;
+      if (!v){ h += "<td></td>"; continue; }
+      const a = Math.min(0.85, 0.08 + 0.77*Math.abs(v)/maxAbs);
+      const mx = Math.abs(v)===c.mx ? " mx" : "";
+      h += `<td class="${mx.trim()}" style="background:rgba(${rgb(v)},${a.toFixed(2)})">${fmtC(v)}</td>`;
+    }
+    h += "</tr>";
+  }
+  $("hmTbl").innerHTML = h + "</tbody>";
+  const names = {oit:"OI total (calls + puts)", oic:"OI de calls", oip:"OI de puts", gex:"GEX neto estimado en $ (verde = positivo, rojo = negativo)"};
+  $("hmNote").textContent = `Mapa de calor: ${names[metric]}. Intensidad relativa al mayor valor de la tabla. Borde dorado = mayor valor de cada vencimiento. Fila resaltada = strike más cercano al spot ($${Math.round(spot).toLocaleString("en-US")}). Muro C / Muro P = strike con más OI de calls / puts.`;
+}
+
+function setView(v){
+  view = v;
+  $("tabChain").classList.toggle("on", v==="chain");
+  $("tabMulti").classList.toggle("on", v==="multi");
+  $("chainView").style.display = v==="chain" ? "" : "none";
+  $("multiView").style.display = v==="multi" ? "" : "none";
+  $("exp").style.display = v==="chain" ? "" : "none";
+  render();
+}
+
 function schedule(){
   clearInterval(timer);
   if ($("auto").checked) timer = setInterval(load, 10000);
 }
 
+$("tabChain").addEventListener("click", ()=>setView("chain"));
+$("tabMulti").addEventListener("click", ()=>setView("multi"));
+["mMetric","mN","mRange"].forEach(id=>$(id).addEventListener("change", render));
 $("cur").addEventListener("change", ()=>{ $("exp").dataset.cur=""; load(); });
 $("exp").addEventListener("change", render);
 ["fRange","fMon","fDmin","fDmax","fOI","fVol","more"].forEach(id=>$(id).addEventListener("input", render));
